@@ -24,6 +24,29 @@
         "folder_sticky",
         "folder_global"
       ]
+    },
+    {
+      "name": "Hall des invités",
+      "url": "https://astraeliachronicles.forumactif.com/f13-hall-des-invites",
+      "webhook_secret": "DISCORD_WEBHOOK_FICHES",
+      "label": "Nouveau message invité",
+      "message": "Un nouveau sujet vient d'être posté dans le {name} !",
+      "bot_name": "Hall des invités",
+      "mention": "",
+      "announce_existing": false,
+      "skip_ids": [
+        75,
+        76,
+        57
+      ],
+      "title_class": "tr-title",
+      "container_class": "tr-list",
+      "exclude_classes": [
+        "tc-grid",
+        "folder_announce",
+        "folder_sticky",
+        "folder_global"
+      ]
     }
   ],
   "topics": [
