@@ -84,6 +84,7 @@ class TopicParser(HTMLParser):
         self.links = []
         self.stack = []
         self._cur = None
+        self.pinned_seen = 0  # titres épinglés reconnus dans la vraie liste (prouve que la page est bien lue)
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -92,7 +93,10 @@ class TopicParser(HTMLParser):
             if m:
                 in_box = (not self.container_class) or any(self.container_class in x[2] for x in self.stack)
                 excluded = any(self.exclude & set(x[2]) for x in self.stack)
-                is_title = (not self.title_class or self.title_class in (a.get("class") or "").split()) and in_box and not excluded
+                has_title_class = (not self.title_class or self.title_class in (a.get("class") or "").split())
+                is_title = has_title_class and in_box and not excluded
+                if has_title_class and in_box and excluded:
+                    self.pinned_seen += 1
                 self._cur = {"id": m.group(1), "slug": m.group(2), "cls": a.get("class") or "",
                              "is_title": is_title, "text": "",
                              "anc": " > ".join(x[1] for x in self.stack[-6:])}
@@ -131,6 +135,10 @@ def get_topics(url, forum=None):
     p.feed(html)
     in_list = {i: t for i, t in p.topics.items() if t["in_list"]}
     print("Liens de sujets trouvés sur la page: %d, dont %d dans la vraie liste." % (len(p.topics), len(in_list)))
+    if not in_list and p.pinned_seen:
+        # sous-forum sans aucun sujet "normal" pour l'instant: seulement des sujets épinglés, qu'on ignore. Ce n'est pas une erreur.
+        print("Aucun sujet classique pour l'instant (%d sujet(s) épinglé(s) ignoré(s))." % p.pinned_seen)
+        return {}
     if not in_list:
         print("--- DIAGNOSTIC: un lien par ligne (numéro | classe du lien | environnement dans la page | texte) ---")
         for l in p.links:
@@ -436,9 +444,16 @@ def main():
 
     for forum in config.get("forums", []):
         key = forum["url"]
-        webhook = get_secret(forum["webhook_secret"])
-        if not webhook and not DRY_RUN:
-            print("Secret manquant: %s" % forum["webhook_secret"]); failed = True; continue
+        # destinations: le salon principal + d'éventuels salons supplémentaires ("also")
+        targets = []
+        for spec in [forum] + list(forum.get("also", [])):
+            hook = get_secret(spec["webhook_secret"])
+            if not hook and not DRY_RUN:
+                print("Secret manquant: %s (cette destination est ignorée)" % spec["webhook_secret"]); failed = True; continue
+            merged = dict(forum); merged.update({k: v for k, v in spec.items() if k != "also"})
+            targets.append((hook, merged))
+        if not targets:
+            continue
         try:
             topics = get_topics(forum["url"], forum)
         except Exception as e:
@@ -460,7 +475,8 @@ def main():
         new_ids = sorted((i for i in topics if i not in seen), key=int)
         for tid in new_ids:
             try:
-                send_discord(webhook, forum, topics[tid], existing_run)
+                for hook, spec in targets:
+                    send_discord(hook, spec, topics[tid], existing_run)
                 seen.add(tid)
                 print("Annoncé: %s" % topics[tid]["title"])
                 time.sleep(1)
